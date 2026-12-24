@@ -12,6 +12,8 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -79,3 +81,11 @@ jobs:
         with:
           name: lab-elektronika-apk
           path: build/lab-elektronika.apk
+
+      # APK bisa diunduh langsung dari halaman Releases, tanpa zip
+      - name: Terbitkan ke Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" build/lab-elektronika.apk \
+            --title "Lab Elektronika build $GITHUB_RUN_NUMBER" --notes "APK 32 dan 64 bit"
