@@ -69,23 +69,23 @@ jobs:
           export/android/debug_keystore_pass = "android"
           CFG
 
-      - name: Build APK
+      - name: Build APK 32-bit dan 64-bit
         run: |
           godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
           mkdir -p "$GITHUB_WORKSPACE/build"
           $godot --headless --path "$PROJECT" --import
-          $godot --headless --path "$PROJECT" --export-debug Android "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
-          test -s "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
+          build() {  # $1 = nama, $2 = sertakan 32-bit, $3 = sertakan 64-bit
+            sed -i "s#^architectures/armeabi-v7a=.*#architectures/armeabi-v7a=$2#; s#^architectures/arm64-v8a=.*#architectures/arm64-v8a=$3#" "$PROJECT/export_presets.cfg"
+            out="$GITHUB_WORKSPACE/build/lab-elektronika-$1.apk"
+            $godot --headless --path "$PROJECT" --export-debug Android "$out"
+            test -s "$out"
+          }
+          build 32bit true false
+          build 64bit false true
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-elektronika-apk
-          path: build/lab-elektronika.apk
-
-      # APK bisa diunduh langsung dari halaman Releases, tanpa zip
       - name: Terbitkan ke Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-$GITHUB_RUN_NUMBER" build/lab-elektronika.apk \
-            --title "Lab Elektronika build $GITHUB_RUN_NUMBER" --notes "APK 32 dan 64 bit"
+          gh release create "build-$GITHUB_RUN_NUMBER" build/lab-elektronika-32bit.apk build/lab-elektronika-64bit.apk \
+            --title "Lab Elektronika build $GITHUB_RUN_NUMBER" --notes "Pilih sesuai HP: 32bit atau 64bit"
