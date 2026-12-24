@@ -1,0 +1,81 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['**.zip', '.github/workflows/**']
+  workflow_dispatch:
+
+env:
+  GODOT: 4.4.1
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak zip
+        run: |
+          zip=$(ls lab-elektronika*.zip | sort -V | tail -n 1)
+          echo "Memakai $zip"
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$zip" -d "$RUNNER_TEMP/src"
+          project=$(find "$RUNNER_TEMP/src" -name project.godot | head -n 1)
+          test -n "$project"
+          test -f "$(dirname "$project")/export_presets.cfg"
+          echo "PROJECT=$(dirname "$project")" >> "$GITHUB_ENV"
+
+      # kunci disimpan di cache supaya APK baru bisa menimpa yang lama
+      - uses: actions/cache@v4
+        with:
+          path: keystore
+          key: debug-keystore-v1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Unduh Godot dan export template
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          curl -sSfL -o godot.zip $base/Godot_v$GODOT-stable_linux.x86_64.zip
+          curl -sSfL -o templates.tpz $base/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q godot.zip -d $RUNNER_TEMP/godot
+          dir=$HOME/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p $dir
+          unzip -q -j templates.tpz templates/android_debug.apk templates/android_release.apk templates/version.txt -d $dir
+          rm godot.zip templates.tpz
+
+      - name: Atur SDK dan kunci tanda tangan
+        run: |
+          mkdir -p keystore
+          if [ ! -f keystore/debug.keystore ]; then
+            keytool -genkeypair -keystore keystore/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          mkdir -p $HOME/.config/godot
+          cat > $HOME/.config/godot/editor_settings-4.4.tres <<CFG
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/keystore/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          CFG
+
+      - name: Build APK
+        run: |
+          godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          $godot --headless --path "$PROJECT" --import
+          $godot --headless --path "$PROJECT" --export-debug Android "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
+          test -s "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-elektronika-apk
+          path: build/lab-elektronika.apk
