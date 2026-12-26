@@ -26,7 +26,6 @@ jobs:
           - { nama: linux-64bit,       os: ubuntu-latest, jenis: linux,   arch: "x86_64" }
           - { nama: linux-universal,   os: ubuntu-latest, jenis: linux,   arch: "x86_32 x86_64" }
           - { nama: macos-universal,   os: ubuntu-latest, jenis: macos,   arch: "universal" }
-          - { nama: ios-64bit,         os: macos-latest,  jenis: ios,     arch: "arm64" }
     steps:
       - uses: actions/checkout@v4
 
