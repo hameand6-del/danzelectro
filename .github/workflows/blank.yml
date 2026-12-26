@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Semua Versi
 
 on:
   push:
@@ -7,13 +7,11 @@ on:
   workflow_dispatch:
 
 env:
-  GODOT: 4.4.1
+  GODOT: 4.6
 
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +45,8 @@ jobs:
           unzip -q godot.zip -d $RUNNER_TEMP/godot
           dir=$HOME/.local/share/godot/export_templates/$GODOT.stable
           mkdir -p $dir
-          unzip -q -j templates.tpz templates/android_debug.apk templates/android_release.apk templates/version.txt -d $dir
+          unzip -q -j templates.tpz templates/android_debug.apk templates/android_release.apk \
+            templates/windows_release_x86_64.exe templates/linux_release.x86_64 templates/macos.zip templates/version.txt -d $dir
           rm godot.zip templates.tpz
 
       - name: Atur SDK dan kunci tanda tangan
@@ -58,7 +57,7 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           mkdir -p $HOME/.config/godot
-          cat > $HOME/.config/godot/editor_settings-4.4.tres <<CFG
+          cat > $HOME/.config/godot/editor_settings-4.6.tres <<CFG
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -69,23 +68,39 @@ jobs:
           export/android/debug_keystore_pass = "android"
           CFG
 
-      - name: Build APK 32-bit dan 64-bit
+      - name: Build Semua Versi
         run: |
           godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
           mkdir -p "$GITHUB_WORKSPACE/build"
           $godot --headless --path "$PROJECT" --import
-          build() {  # $1 = nama, $2 = sertakan 32-bit, $3 = sertakan 64-bit
-            sed -i "s#^architectures/armeabi-v7a=.*#architectures/armeabi-v7a=$2#; s#^architectures/arm64-v8a=.*#architectures/arm64-v8a=$3#" "$PROJECT/export_presets.cfg"
-            out="$GITHUB_WORKSPACE/build/lab-elektronika-$1.apk"
-            $godot --headless --path "$PROJECT" --export-debug Android "$out"
-            test -s "$out"
-          }
-          build 32bit true false
-          build 64bit false true
+          $godot --headless --path "$PROJECT" --export-debug Android "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
+          test -s "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
 
-      - name: Terbitkan ke Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build PC dan laptop
         run: |
-          gh release create "build-$GITHUB_RUN_NUMBER" build/lab-elektronika-32bit.apk build/lab-elektronika-64bit.apk \
-            --title "Lab Elektronika build $GITHUB_RUN_NUMBER" --notes "Pilih sesuai HP: 32bit atau 64bit"
+          godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
+          out="$GITHUB_WORKSPACE/build"
+          mkdir -p "$out/windows" "$out/linux" "$out/mac"
+          $godot --headless --path "$PROJECT" --export-release Windows "$out/windows/LabElektronika.exe"
+          $godot --headless --path "$PROJECT" --export-release Linux "$out/linux/LabElektronika.x86_64"
+          $godot --headless --path "$PROJECT" --export-release macOS "$out/mac/LabElektronika-mac.zip"
+          test -s "$out/windows/LabElektronika.exe"
+          test -s "$out/linux/LabElektronika.x86_64"
+          test -s "$out/mac/LabElektronika-mac.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-elektronika-android-universal-apk
+          path: build/lab-elektronika.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-elektronika-windows
+          path: build/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-elektronika-linux
+          path: build/linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-elektronika-macos-universal
+          path: build/mac
