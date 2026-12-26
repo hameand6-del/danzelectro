@@ -6,6 +6,10 @@ on:
     paths: ['**.zip', '.github/workflows/**']
   workflow_dispatch:
 
+# izin untuk membuat release dan tag
+permissions:
+  contents: write
+
 env:
   GODOT: 4.6
 
@@ -25,6 +29,7 @@ jobs:
           test -n "$project"
           test -f "$(dirname "$project")/export_presets.cfg"
           echo "PROJECT=$(dirname "$project")" >> "$GITHUB_ENV"
+          echo "SUMBER=$zip" >> "$GITHUB_ENV"
 
       # kunci disimpan di cache supaya APK baru bisa menimpa yang lama
       - uses: actions/cache@v4
@@ -104,3 +109,27 @@ jobs:
         with:
           name: lab-elektronika-macos-universal
           path: build/mac
+
+      - name: Upload ke Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$GITHUB_WORKSPACE/build"
+          rilis="$RUNNER_TEMP/rilis"
+          mkdir -p "$rilis"
+          cp "$out/lab-elektronika.apk" "$rilis/lab-elektronika-android.apk"
+          (cd "$out/windows" && zip -qr "$rilis/lab-elektronika-windows.zip" .)
+          (cd "$out/linux" && zip -qr "$rilis/lab-elektronika-linux.zip" .)
+          cp "$out/mac/LabElektronika-mac.zip" "$rilis/lab-elektronika-macos.zip"
+
+          tag="v${GITHUB_RUN_NUMBER}"
+          # kalau job dijalankan ulang, timpa file di release yang sama
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$rilis"/* --clobber
+          else
+            gh release create "$tag" "$rilis"/* \
+              --target "$GITHUB_SHA" \
+              --title "Lab Elektronika $tag" \
+              --notes "Dibuild otomatis dari $SUMBER" \
+              --latest
+          fi
