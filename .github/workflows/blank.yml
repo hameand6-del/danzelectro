@@ -1,135 +1,163 @@
-name: Build Semua Versi
+name: Build semua platform
 
 on:
   push:
     branches: [main, master]
-    paths: ['**.zip', '.github/workflows/**']
   workflow_dispatch:
 
-# izin untuk membuat release dan tag
-permissions:
-  contents: write
-
 env:
-  GODOT: 4.6
+  GODOT: 4.4.1
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.nama }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nama: android-32bit,     os: ubuntu-latest, jenis: android, arch: "armeabi-v7a" }
+          - { nama: android-64bit,     os: ubuntu-latest, jenis: android, arch: "arm64-v8a" }
+          - { nama: android-universal, os: ubuntu-latest, jenis: android, arch: "armeabi-v7a arm64-v8a x86 x86_64" }
+          - { nama: windows-32bit,     os: ubuntu-latest, jenis: windows, arch: "x86_32" }
+          - { nama: windows-64bit,     os: ubuntu-latest, jenis: windows, arch: "x86_64" }
+          - { nama: windows-universal, os: ubuntu-latest, jenis: windows, arch: "x86_32 x86_64" }
+          - { nama: linux-32bit,       os: ubuntu-latest, jenis: linux,   arch: "x86_32" }
+          - { nama: linux-64bit,       os: ubuntu-latest, jenis: linux,   arch: "x86_64" }
+          - { nama: linux-universal,   os: ubuntu-latest, jenis: linux,   arch: "x86_32 x86_64" }
+          - { nama: macos-universal,   os: ubuntu-latest, jenis: macos,   arch: "universal" }
+          - { nama: ios-64bit,         os: macos-latest,  jenis: ios,     arch: "arm64" }
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ekstrak zip
+      - name: Ekstrak semua ZIP (satu, dua, atau lebih)
+        shell: bash
         run: |
-          zip=$(ls lab-elektronika*.zip | sort -V | tail -n 1)
-          echo "Memakai $zip"
-          mkdir -p "$RUNNER_TEMP/src"
-          unzip -q "$zip" -d "$RUNNER_TEMP/src"
-          project=$(find "$RUNNER_TEMP/src" -name project.godot | head -n 1)
-          test -n "$project"
-          test -f "$(dirname "$project")/export_presets.cfg"
-          echo "PROJECT=$(dirname "$project")" >> "$GITHUB_ENV"
-          echo "SUMBER=$zip" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/game"
+          shopt -s nullglob
+          zips=(*.zip)
+          for z in "${zips[@]}"; do unzip -oq "$z" -d "$RUNNER_TEMP/game"; done
+          # tanpa ZIP: pakai file proyek yang ada di repo
+          if [ ${#zips[@]} -eq 0 ]; then cp -R . "$RUNNER_TEMP/game/"; fi
+          for f in project.godot export_presets.cfg main.tscn main.gd lab.gd desktop.gd pasar.gd models/sasis_sumo.glb; do
+            test -f "$RUNNER_TEMP/game/$f" || { echo "::error::$f tidak ada. Pastikan semua ZIP sudah diupload."; exit 1; }
+          done
 
-      # kunci disimpan di cache supaya APK baru bisa menimpa yang lama
-      - uses: actions/cache@v4
-        with:
-          path: keystore
-          key: debug-keystore-v1
+      - name: Unduh Godot dan export template
+        shell: bash
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          cd "$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = macOS ]; then
+            curl -sSfL --retry 3 -o godot.zip $base/Godot_v$GODOT-stable_macos.universal.zip
+            dir="$HOME/Library/Application Support/Godot/export_templates/$GODOT.stable"
+            godot="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot"
+          else
+            curl -sSfL --retry 3 -o godot.zip $base/Godot_v$GODOT-stable_linux.x86_64.zip
+            dir="$HOME/.local/share/godot/export_templates/$GODOT.stable"
+            godot="$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64"
+          fi
+          unzip -q godot.zip -d godot
+          curl -sSfL --retry 3 -o t.tpz $base/Godot_v$GODOT-stable_export_templates.tpz
+          mkdir -p "$dir"
+          unzip -q -j t.tpz templates/version.txt "templates/${{ matrix.jenis }}*" -d "$dir"
+          rm godot.zip t.tpz
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
+        if: matrix.jenis == 'android'
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Unduh Godot dan export template
+      - name: Kunci tanda tangan Android
+        if: matrix.jenis == 'android'
+        env:
+          KEYSTORE_BASE64: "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"
         run: |
-          base=https://github.com/godotengine/godot/releases/download/$GODOT-stable
-          curl -sSfL -o godot.zip $base/Godot_v$GODOT-stable_linux.x86_64.zip
-          curl -sSfL -o templates.tpz $base/Godot_v$GODOT-stable_export_templates.tpz
-          unzip -q godot.zip -d $RUNNER_TEMP/godot
-          dir=$HOME/.local/share/godot/export_templates/$GODOT.stable
-          mkdir -p $dir
-          unzip -q -j templates.tpz templates/android_debug.apk templates/android_release.apk \
-            templates/windows_release_x86_64.exe templates/linux_release.x86_64 templates/macos.zip templates/version.txt -d $dir
-          rm godot.zip templates.tpz
-
-      - name: Atur SDK dan kunci tanda tangan
-        run: |
-          mkdir -p keystore
-          if [ ! -f keystore/debug.keystore ]; then
-            keytool -genkeypair -keystore keystore/debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > $RUNNER_TEMP/debug.keystore
           mkdir -p $HOME/.config/godot
-          cat > $HOME/.config/godot/editor_settings-4.6.tres <<CFG
+          cat > $HOME/.config/godot/editor_settings-4.4.tres <<CFG
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "$GITHUB_WORKSPACE/keystore/debug.keystore"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           CFG
 
-      - name: Build Semua Versi
-        run: |
-          godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
-          mkdir -p "$GITHUB_WORKSPACE/build"
-          $godot --headless --path "$PROJECT" --import
-          $godot --headless --path "$PROJECT" --export-debug Android "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
-          test -s "$GITHUB_WORKSPACE/build/lab-elektronika.apk"
-
-      - name: Build PC dan laptop
-        run: |
-          godot=$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64
-          out="$GITHUB_WORKSPACE/build"
-          mkdir -p "$out/windows" "$out/linux" "$out/mac"
-          $godot --headless --path "$PROJECT" --export-release Windows "$out/windows/LabElektronika.exe"
-          $godot --headless --path "$PROJECT" --export-release Linux "$out/linux/LabElektronika.x86_64"
-          $godot --headless --path "$PROJECT" --export-release macOS "$out/mac/LabElektronika-mac.zip"
-          test -s "$out/windows/LabElektronika.exe"
-          test -s "$out/linux/LabElektronika.x86_64"
-          test -s "$out/mac/LabElektronika-mac.zip"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-elektronika-android-universal-apk
-          path: build/lab-elektronika.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-elektronika-windows
-          path: build/windows
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-elektronika-linux
-          path: build/linux
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lab-elektronika-macos-universal
-          path: build/mac
-
-      - name: Upload ke Release
+      - name: Build
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          JENIS: ${{ matrix.jenis }}
+          ARCH: ${{ matrix.arch }}
+          NAMA: ${{ matrix.nama }}
         run: |
-          out="$GITHUB_WORKSPACE/build"
-          rilis="$RUNNER_TEMP/rilis"
-          mkdir -p "$rilis"
-          cp "$out/lab-elektronika.apk" "$rilis/lab-elektronika-android.apk"
-          (cd "$out/windows" && zip -qr "$rilis/lab-elektronika-windows.zip" .)
-          (cd "$out/linux" && zip -qr "$rilis/lab-elektronika-linux.zip" .)
-          cp "$out/mac/LabElektronika-mac.zip" "$rilis/lab-elektronika-macos.zip"
+          cd "$RUNNER_TEMP/game"
+          out="$GITHUB_WORKSPACE/hasil"
+          mkdir -p "$out"
+          "$GODOT_BIN" --headless --path . --import
 
-          tag="v${GITHUB_RUN_NUMBER}"
-          # kalau job dijalankan ulang, timpa file di release yang sama
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$rilis"/* --clobber
-          else
-            gh release create "$tag" "$rilis"/* \
-              --target "$GITHUB_SHA" \
-              --title "Lab Elektronika $tag" \
-              --notes "Dibuild otomatis dari $SUMBER" \
-              --latest
-          fi
+          case "$JENIS" in
+          android)
+            for a in armeabi-v7a arm64-v8a x86 x86_64; do
+              v=false; [[ " $ARCH " == *" $a "* ]] && v=true
+              sed -i "s|^architectures/$a=.*|architectures/$a=$v|" export_presets.cfg
+            done
+            # izin internet untuk fitur online
+            sed -i '/^permissions\/internet=/d' export_presets.cfg
+            sed -i 's|^package/signed=true|package/signed=true\npermissions/internet=true|' export_presets.cfg
+            "$GODOT_BIN" --headless --path . --export-debug Android "$out/lab-elektronika-$NAMA.apk"
+            ;;
+          windows|linux)
+            preset=Windows; ext=exe
+            if [ "$JENIS" = linux ]; then preset=Linux; ext=bin; fi
+            cp export_presets.cfg presets.asli
+            for a in $ARCH; do
+              sed "s|^binary_format/architecture=\"x86_64\"|binary_format/architecture=\"$a\"|" presets.asli > export_presets.cfg
+              "$GODOT_BIN" --headless --path . --export-release $preset "$out/LabElektronika-$a.$ext"
+              test -s "$out/LabElektronika-$a.$ext"
+            done
+            ;;
+          macos)
+            "$GODOT_BIN" --headless --path . --export-release macOS "$out/LabElektronika-mac.zip"
+            ;;
+          ios)
+            cat >> export_presets.cfg <<'CFG'
+
+          [preset.4]
+
+          name="iOS"
+          platform="iOS"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/ios/LabElektronika.ipa"
+
+          [preset.4.options]
+
+          application/app_store_team_id="ABCDE12345"
+          application/bundle_identifier="com.labelektronika.game"
+          application/export_project_only=true
+          architectures/arm64=true
+          CFG
+            mkdir -p build/ios
+            "$GODOT_BIN" --headless --path . --export-release iOS build/ios/LabElektronika.ipa
+            xcodebuild -project build/ios/LabElektronika.xcodeproj -scheme LabElektronika \
+              -configuration Release -sdk iphoneos -derivedDataPath dd \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            mkdir Payload
+            cp -R dd/Build/Products/Release-iphoneos/*.app Payload/
+            zip -qry "$out/LabElektronika-ios-unsigned.ipa" Payload
+            ;;
+          esac
+          test -n "$(ls -A "$out")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nama }}
+          path: hasil/
+          if-no-files-found: error
