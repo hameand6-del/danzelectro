@@ -161,3 +161,31 @@ jobs:
           name: ${{ matrix.nama }}
           path: hasil/
           if-no-files-found: error
+
+  rilis:
+    needs: build
+    # tetap rilis walau sebagian platform gagal
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: unduhan
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir rilis
+          shopt -s nullglob
+          for d in unduhan/*/; do
+            n=$(basename "$d")
+            apk=("$d"*.apk)
+            if [ ${#apk[@]} -gt 0 ]; then
+              cp "${apk[0]}" rilis/
+            else
+              (cd "$d" && zip -qr "$GITHUB_WORKSPACE/rilis/LabElektronika-$n.zip" .)
+            fi
+          done
+          gh release create "v${{ github.run_number }}" rilis/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Lab Elektronika v${{ github.run_number }}" --notes "Build otomatis."
